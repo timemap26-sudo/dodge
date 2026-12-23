@@ -237,7 +237,7 @@ function frame(now) {
   else if (state === 'count') {
     const c = Math.ceil(count); count -= dt;
     if (count <= 0) { sfx.go(); overT = 0; show('play'); if (!game.t) game.begin1(); }
-    else { if (Math.ceil(count) < c) sfx.tick(); msg(String(Math.ceil(count)), { turns: game.roleText(), brawl: '揮手丟，同時要躲' }[play.mode] || '看到紅線就閃開'); }
+    else { if (Math.ceil(count) < c) sfx.tick(); msg(String(Math.ceil(count)), { turns: game.roleText(), brawl: '揮手丟，同時要躲' }[play.mode] || '看到彩色線就閃開'); }
     game.draw(bodies);
   } else if (state === 'play' || state === 'pause') {
     for (const p of game.players) if (p.b.swing && state === 'play') game.throwBy(p, p.b.swing);
@@ -266,9 +266,9 @@ const rc = $('rain'), rg = rc.getContext('2d'); let drops = [], rainT = 0;
 function sizeRain() { rc.width = innerWidth; rc.height = innerHeight; drops = Array.from({ length: Math.ceil(innerWidth / 22) }, () => Math.random() * -40); }
 function drawRain(now) {
   if (now - rainT < 60) return; rainT = now;
-  rg.fillStyle = 'rgba(2,10,5,.13)'; rg.fillRect(0, 0, rc.width, rc.height); rg.font = '19px monospace';
+  rg.fillStyle = 'rgba(21,11,58,.13)'; rg.fillRect(0, 0, rc.width, rc.height); rg.font = '19px monospace';
   drops.forEach((y, i) => {
-    rg.fillStyle = Math.random() < .08 ? '#c8ffd8' : '#1c9a49';
+    rg.fillStyle = ['#ffe14a', '#2fe6ff', '#ff6fb5', '#7dff6a', '#c79bff', '#ff8a5c'][i % 6];
     rg.fillText(String.fromCharCode(0x30a0 + Math.random() * 90), i * 22, y * 22);
     drops[i] = y * 22 > rc.height && Math.random() > .96 ? 0 : y + 1;
   });

@@ -6,9 +6,12 @@ export const DIFFS = {
   easy:   { hp: 8, cd: 1.2, gap: 2.3, limbs: false, warn: 1.35, burst: 0,   turn: .8,  slowCd: 2.5, max: 3, hint: '只算頭和身體，手腳被擦到沒關係' },
   normal: { hp: 6, cd: 0.9, gap: 1.6, limbs: true,  warn: 1.1,  burst: .12, turn: 1.2, slowCd: 4,   max: 5, hint: '全身都會中彈，波數越高越密集' },
   hard:   { hp: 5, cd: 0.7, gap: 1.15, limbs: true, warn: .9,   burst: .3,  turn: 1.6, slowCd: 6,   max: 7, hint: '會連發，火箭追得更緊' },
-  hacker: { hp: 3, cd: 0.5, gap: .85, limbs: true,  warn: .75,  burst: .5,  turn: 2.1, slowCd: 9,   max: 10, hint: '3 格血，幾乎沒有喘息' },
+  hacker: { hp: 3, cd: 0.5, gap: .85, limbs: true,  warn: .75,  burst: .5,  turn: 2.1, slowCd: 9,   max: 10, hint: '最密集，幾乎沒有喘息' },
 };
-export const COLORS = ['#3dff7c', '#ffb52e'];
+export const COLORS = ['#2fe6ff', '#ff6fb5'];
+// 每種武器一個顏色，看瞄準線就知道來的是什麼
+const TINT = { bullet: '#ffe14a', arrow: '#2fe6ff', knife: '#ff6fb5', axe: '#7dff6a', shell: '#b57bff', rocket: '#ff5a3c' };
+const PARTY = ['255,225,74', '47,230,255', '255,111,181', '125,255,106', '181,123,255', '255,138,60'];
 export const TYPES = ['bullet', 'arrow', 'knife', 'axe', 'shell', 'rocket'];
 const WAVE = 14, NAMES = { bullet: '子彈', arrow: '弓箭', knife: '菜刀', axe: '斧頭', shell: '砲彈', rocket: '火箭' };
 const DMG = { bullet: 1, arrow: 1, knife: 1, axe: 2, shell: 2, rocket: 2 }, PTS = { bullet: 10, arrow: 10, knife: 15, axe: 20, shell: 20, rocket: 30 };
@@ -200,7 +203,7 @@ export class Game {
           if (Math.hypot(dx, dy) < b.U * 2) s.homing = false; // 近距離脫鎖，最後一刻可以閃開
         }
         s.vx = Math.cos(s.a) * s.v; s.vy = Math.sin(s.a) * s.v;
-        if ((s.smoke -= dt) < 0) { s.smoke = .022; this.parts.push({ x: s.x - s.vx * .03, y: s.y - s.vy * .03, vx: rnd(-20, 20), vy: rnd(-20, 20), r: s.r * rnd(.5, .9), gr: s.r * 1.6, t: 0, T: rnd(.5, .9), c: '190,205,195', a: .4 }); }
+        if ((s.smoke -= dt) < 0) { s.smoke = .022; this.parts.push({ x: s.x - s.vx * .03, y: s.y - s.vy * .03, vx: rnd(-20, 20), vy: rnd(-20, 20), r: s.r * rnd(.5, .9), gr: s.r * 1.6, t: 0, T: rnd(.5, .9), c: pick(PARTY), a: .4 }); }
       }
       if (s.arc) s.vy += s.g * dt;
       if (s.rot !== undefined) s.rot += Math.sign(s.vx || 1) * dt * 13 * Math.sqrt(this.speed);
@@ -215,7 +218,7 @@ export class Game {
         }
       }
       if (s.dead) continue;
-      if (s.arc && s.y > s.floor) { if (s.type === 'shell') { this.boom(s.x, s.y, s.U * .8); this.shake = Math.max(this.shake, 8); } else this.sparks(s.x, s.y, 10, '220,235,225'); s.dead = true; this.dodged(s); continue; }
+      if (s.arc && s.y > s.floor) { if (s.type === 'shell') { this.boom(s.x, s.y, s.U * .8); this.shake = Math.max(this.shake, 8); } else this.sparks(s.x, s.y, 10); s.dead = true; this.dodged(s); continue; }
       const m = s.U + 60;
       if ((s.x < -m && s.vx < 0) || (s.x > this.W + m && s.vx > 0) || s.y > this.H + m || (s.y < -m && s.vy < 0)) { s.dead = true; this.dodged(s); }
     }
@@ -235,7 +238,7 @@ export class Game {
       else this.net?.send({ t: 'hit', dmg });
     } else { p.score = Math.max(0, p.score - 30 * dmg); label = `-${30 * dmg}`; }
     this.flash = 1; this.slow = 0; this.shake = blast ? 28 : 14;
-    if (blast) { sfx.boom(); this.boom(x, y, s.U * 1.3); } else { sfx.hit(); this.sparks(x, y, 22, '255,90,70'); }
+    if (blast) { sfx.boom(); this.boom(x, y, s.U * 1.3); } else { sfx.hit(); this.sparks(x, y, 22); }
     this.text(x, y - s.U * .4, label, '#ff4338', 1);
     if (h.hp <= 0) { this.over = true; sfx.over(); }
     return true;
@@ -278,11 +281,11 @@ export class Game {
   // ---------- 特效 ----------
   text(x, y, s, c, T) { this.texts.push({ x, y, s, c, t: 0, T }); }
   ring(x, y, r, c) { this.parts.push({ ring: true, x, y, r: 4, gr: r, vx: 0, vy: 0, t: 0, T: .45, c }); }
-  sparks(x, y, n, c) { for (let i = 0; i < n; i++) { const a = rnd(0, TAU), v = rnd(80, 620); this.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: rnd(2, 6), gr: -3, t: 0, T: rnd(.25, .7), c, a: 1 }); } }
+  sparks(x, y, n) { for (let i = 0; i < n; i++) { const a = rnd(0, TAU), v = rnd(80, 620); this.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: rnd(3, 8), gr: -3, t: 0, T: rnd(.25, .8), c: pick(PARTY), a: 1 }); } }
   boom(x, y, R) {
     this.ring(x, y, R * 1.5, '#fff2c8');
-    for (let i = 0; i < 16; i++) { const a = rnd(0, TAU), v = rnd(.2, 1.4) * R; this.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: R * rnd(.12, .3), gr: R * .3, t: 0, T: rnd(.35, .8), c: pick(['255,220,120', '255,140,40', '230,70,25', '90,90,85']), a: .85 }); }
-    this.sparks(x, y, 18, '255,210,120');
+    for (let i = 0; i < 16; i++) { const a = rnd(0, TAU), v = rnd(.2, 1.4) * R; this.parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: R * rnd(.12, .3), gr: R * .3, t: 0, T: rnd(.35, .8), c: pick(PARTY), a: .85 }); }
+    this.sparks(x, y, 18);
   }
   fx(dt) {
     for (const p of this.parts) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.r = Math.max(0, p.r + p.gr * dt * (p.ring ? 1 / p.T : 1)); }
@@ -311,7 +314,7 @@ export class Game {
     this.begin(); g.save();
     if (this.shake > .5) g.translate(rnd(-1, 1) * this.shake, rnd(-1, 1) * this.shake);
     const sl = clamp((1 - this.ts) / .72, 0, 1);
-    if (sl > .02) { g.fillStyle = `rgba(0,38,14,${sl * .5})`; g.fillRect(-40, -40, W + 80, H + 80); }
+    if (sl > .02) { g.fillStyle = `rgba(52,16,120,${sl * .5})`; g.fillRect(-40, -40, W + 80, H + 80); }
     if (showBodies) bodies.forEach((b, i) => this.drawBody(b, this.players?.[i]?.color || COLORS[i], .5 + sl * .4, this.players?.[i]?.inv > 0));
     for (const s of this.shots) if (s.wait > 0) this.drawWarn(s);
     for (const p of this.parts) {
@@ -338,7 +341,7 @@ export class Game {
   }
   drawWarn(s) {
     const g = this.g, k = 1 - s.wait / s.warn, U = s.U, blink = .55 + .45 * Math.sin(k * 30);
-    g.save(); g.strokeStyle = g.fillStyle = '#ff4338'; g.lineCap = 'round';
+    g.save(); g.strokeStyle = g.fillStyle = TINT[s.type]; g.lineCap = 'round';
     if (s.front) {
       const r = U * (.85 - .6 * k);
       g.lineWidth = 4; g.globalAlpha = .9;
@@ -347,7 +350,7 @@ export class Game {
       g.beginPath(); g.arc(s.tx, s.ty, 7, 0, TAU); g.fill();
     } else if (['bullet', 'arrow', 'knife'].includes(s.type)) {
       const L = this.W + this.H, m = Math.hypot(s.vx, s.vy), dx = s.vx / m, dy = s.vy / m;
-      g.globalAlpha = .14 + .18 * k; g.lineWidth = s.r * 2; g.beginPath(); g.moveTo(s.x, s.y); g.lineTo(s.x + dx * L, s.y + dy * L); g.stroke();
+      g.globalAlpha = .25 + .2 * k; g.lineWidth = s.r * 2; g.beginPath(); g.moveTo(s.x, s.y); g.lineTo(s.x + dx * L, s.y + dy * L); g.stroke();
       g.globalAlpha = blink; g.lineWidth = 3; g.stroke();
     } else if (s.arc) {
       g.globalAlpha = blink; g.setLineDash([4, 18]); g.lineWidth = 7; g.beginPath();
@@ -373,19 +376,19 @@ export class Game {
     const g = this.g; g.save();
     if (s.front) {
       const at = k => { const e = 1 - (1 - k) ** 1.6; return [s.sx + (s.tx - s.sx) * e, s.sy + (s.ty - s.sy) * e, s.r * (1 + 6 * (1 - k) ** 1.5)]; };
-      g.strokeStyle = '#d8ffe4';
+      g.strokeStyle = TINT.bullet;
       for (let i = 1; i < 9; i++) { const k = s.k - i * .055; if (k < 0) break; const [x, y, r] = at(k); g.globalAlpha = .5 * (1 - i / 9); g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, r * (1 + i * .16), 0, TAU); g.stroke(); }
       const [x, y, r] = at(Math.min(1, s.k)); g.globalAlpha = 1; g.translate(x, y); g.rotate(Math.atan2(s.ty - s.sy, s.tx - s.sx)); this.slug(r);
       g.restore(); g.save(); g.strokeStyle = '#ff4338'; g.lineWidth = 4; g.beginPath(); g.arc(s.tx, s.ty, s.U * .25, 0, TAU); g.stroke();
     } else if (s.type === 'bullet') {
       g.translate(s.x, s.y); g.rotate(Math.atan2(s.vy, s.vx));
-      g.strokeStyle = '#d8ffe4'; g.lineWidth = 2.5; // 電影裡的空氣波紋
+      g.strokeStyle = TINT.bullet; g.lineWidth = 3; // 電影裡的空氣波紋
       for (let i = 1; i < 11; i++) { g.globalAlpha = .55 * (1 - i / 11); g.beginPath(); g.ellipse(-i * s.r * 2.6, 0, s.r * .7, s.r * (.9 + i * .22), 0, 0, TAU); g.stroke(); }
       g.globalAlpha = 1; this.slug(s.r);
     } else {
       const v = Math.atan2(s.vy, s.vx), spin = s.type === 'axe' || s.type === 'knife';
-      if (s.type === 'shell') for (let i = 5; i > 0; i--) { g.globalAlpha = .1; g.fillStyle = '#ffb060'; g.beginPath(); g.arc(s.x - Math.cos(v) * i * s.r * .45, s.y - Math.sin(v) * i * s.r * .45, s.r * (1 - i * .1), 0, TAU); g.fill(); }
-      if (s.type === 'arrow') { g.strokeStyle = '#d8ffe4'; g.lineWidth = 2.5; g.globalAlpha = .5; g.beginPath(); g.moveTo(s.x, s.y); g.lineTo(s.x - Math.cos(v) * s.U * 1.6, s.y - Math.sin(v) * s.U * 1.6); g.stroke(); }
+      if (s.type === 'shell') for (let i = 5; i > 0; i--) { g.globalAlpha = .1; g.fillStyle = TINT.shell; g.beginPath(); g.arc(s.x - Math.cos(v) * i * s.r * .45, s.y - Math.sin(v) * i * s.r * .45, s.r * (1 - i * .1), 0, TAU); g.fill(); }
+      if (s.type === 'arrow') { g.strokeStyle = TINT.arrow; g.lineWidth = 5; g.globalAlpha = .7; g.beginPath(); g.moveTo(s.x, s.y); g.lineTo(s.x - Math.cos(v) * s.U * 1.6, s.y - Math.sin(v) * s.U * 1.6); g.stroke(); }
       if (spin) for (let i = 3; i > 0; i--) { g.save(); g.globalAlpha = .13 * (4 - i); g.translate(s.x - s.vx * .022 * i, s.y - s.vy * .022 * i); g.rotate(s.rot - Math.sign(s.vx) * .3 * i); this.item(s.type, s.r); g.restore(); }
       g.globalAlpha = 1; g.translate(s.x, s.y); g.rotate(spin ? s.rot : s.type === 'rocket' ? s.a : v); this.item(s.type, s.r, s);
     }
@@ -404,14 +407,14 @@ export class Game {
       const gr = g.createLinearGradient(0, -r, 0, r); gr.addColorStop(0, '#8f9b95'); gr.addColorStop(.75, '#e6efea'); gr.addColorStop(1, '#fff');
       g.fillStyle = gr; g.beginPath(); g.moveTo(-r * .7, -r * .85); g.lineTo(r * 1.5, -r * .85); g.lineTo(r * 1.5, r * .7); g.quadraticCurveTo(r * .4, r * .95, -r * .7, r * .8); g.closePath(); g.fill();
       g.strokeStyle = '#2b332f'; g.lineWidth = Math.max(1.5, r * .06); g.stroke(); g.fillStyle = '#020a05'; g.beginPath(); g.arc(r * 1.2, -r * .55, r * .13, 0, TAU); g.fill();
-      g.fillStyle = '#8a4b22'; g.fillRect(-r * 2, -r * .75, r * 1.3, r * .5); g.strokeRect(-r * 2, -r * .75, r * 1.3, r * .5);
+      g.fillStyle = TINT.knife; g.fillRect(-r * 2, -r * .75, r * 1.3, r * .5); g.strokeRect(-r * 2, -r * .75, r * 1.3, r * .5);
     } else if (type === 'axe') {
-      g.fillStyle = '#9a5a2a'; g.strokeStyle = '#2b1a0c'; g.lineWidth = Math.max(1.5, r * .06); g.fillRect(-r * 1.9, -r * .17, r * 3.2, r * .34); g.strokeRect(-r * 1.9, -r * .17, r * 3.2, r * .34);
+      g.fillStyle = '#9a5a2a'; g.strokeStyle = '#2b1a0c'; g.lineWidth = Math.max(1.5, r * .06); g.fillRect(-r * 1.9, -r * .17, r * 3.2, r * .34); g.fillStyle = TINT.axe; g.fillRect(-r * 1.9, -r * .17, r * .9, r * .34); g.strokeRect(-r * 1.9, -r * .17, r * 3.2, r * .34);
       const gr = g.createLinearGradient(0, 0, 0, r * 1.4); gr.addColorStop(0, '#6d7772'); gr.addColorStop(.7, '#c9d4ce'); gr.addColorStop(1, '#fff');
       g.fillStyle = gr; g.beginPath(); g.moveTo(r * .55, -r * .4); g.lineTo(r * 1.15, -r * .4); g.quadraticCurveTo(r * 1.15, r * .6, r * 1.75, r * 1.05); g.quadraticCurveTo(r * .85, r * 1.55, -r * .1, r * 1.05); g.quadraticCurveTo(r * .55, r * .6, r * .55, -r * .4); g.fill(); g.stroke();
     } else if (type === 'shell') {
       const gr = g.createRadialGradient(-r * .35, -r * .4, r * .1, 0, 0, r);
-      gr.addColorStop(0, '#c9d2cd'); gr.addColorStop(.35, '#4c5551'); gr.addColorStop(1, '#0d100f');
+      gr.addColorStop(0, '#efe0ff'); gr.addColorStop(.35, '#8748e0'); gr.addColorStop(1, '#2b0f5e');
       g.fillStyle = gr; g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fill(); g.strokeStyle = '#ff7a3a'; g.lineWidth = 3; g.stroke();
     } else {
       if (s) {
@@ -427,7 +430,7 @@ export class Game {
   }
   drawRemote() { // 右上角：對手的骨架
     const g = this.g, R = this.remote, h = this.H * .27, w = Math.min(this.W * .3, h * 1.33), x = this.W - w - 20, y = 100, c = COLORS[1 - this.players[0].seat];
-    g.save(); g.fillStyle = 'rgba(2,10,5,.62)'; g.strokeStyle = c; g.lineWidth = 2; g.beginPath(); g.rect(x, y, w, h); g.fill(); g.stroke(); g.save(); g.clip();
+    g.save(); g.fillStyle = 'rgba(21,11,58,.7)'; g.strokeStyle = c; g.lineWidth = 2; g.beginPath(); g.rect(x, y, w, h); g.fill(); g.stroke(); g.save(); g.clip();
     if (R.caps) { const k = Math.min(h, w / R.asp), ox = x + (w - k * R.asp) / 2, oy = y + (h - k) / 2; g.lineCap = 'round'; g.strokeStyle = c; for (const [a, b, d, e, r] of R.caps) { g.lineWidth = r * 2 * k; g.beginPath(); g.moveTo(ox + a * k, oy + b * k); g.lineTo(ox + d * k + .01, oy + e * k); g.stroke(); } }
     g.restore();
     for (const q of this.ghosts) { const k = q.t / .7; g.save(); g.translate(q.x + (x + w / 2 - q.x) * k, q.y + (y + h / 2 - q.y) * k); g.rotate(k * 12); this.item(q.type, q.U * SIZE[q.type] * (1 - .7 * k)); g.restore(); }
