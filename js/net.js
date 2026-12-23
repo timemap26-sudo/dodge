@@ -1,0 +1,56 @@
+// 兩台裝置點對點連線。PeerJS 公開伺服器只負責配對，之後資料直接在兩台之間傳
+const PREFIX = 'bullet-time-dodge-v1-';
+export const net = { conn: null, host: false, on: () => {} };
+let peer, gen = 0;
+const loadPeer = () => window.Peer ? Promise.resolve() : new Promise((ok, no) => {
+  const s = document.createElement('script'); s.src = new URL('../vendor/peerjs/peerjs.min.js', import.meta.url);
+  s.onload = ok; s.onerror = () => no(new Error('peerjs')); document.head.append(s);
+});
+const q = new URLSearchParams(location.search);
+const cfg = q.has('demo') && q.has('peerport') ? { host: 'localhost', port: +q.get('peerport'), path: '/' } : {};
+
+function open(id) {
+  return new Promise((ok, no) => {
+    const p = new window.Peer(id, cfg), t = setTimeout(() => { p.destroy(); no({ type: 'timeout' }); }, 12000);
+    p.on('open', () => { clearTimeout(t); ok(p); }); p.on('error', e => { clearTimeout(t); no(e); });
+  });
+}
+function attach(conn, my) {
+  net.conn = conn; let gone = false, last = performance.now();
+  const bye = () => { if (gone) return; gone = true; clearInterval(beat); if (my === gen) { net.conn = null; net.on({ t: 'bye' }); } };
+  const beat = setInterval(() => { if (my !== gen) return clearInterval(beat); if (conn.open) conn.send({ t: 'hb' }); if (performance.now() - last > 12000) bye(); }, 2000);
+  conn.on('data', d => { last = performance.now(); if (my === gen && d && typeof d === 'object' && d.t !== 'hb') net.on(d); });
+  conn.on('close', bye); conn.on('error', bye);
+}
+// 建立房間：回傳 5 位數房號；對方連上時觸發 { t:'peer' }
+export async function host() {
+  const my = close(); await loadPeer(); net.host = true;
+  for (let i = 0; ; i++) {
+    const code = String(10000 + crypto.getRandomValues(new Uint32Array(1))[0] % 90000);
+    try {
+      const p = await open(PREFIX + code);
+      if (my !== gen) { p.destroy(); return null; }
+      peer = p; let taken = false;
+      p.on('disconnected', () => { if (my === gen && !taken && !p.destroyed) p.reconnect(); });
+      p.on('connection', c => {
+        if (taken) return c.on('open', () => c.close()); // 房間只收一位對手
+        taken = true;
+        c.on('open', () => { if (my === gen) { attach(c, my); net.on({ t: 'peer' }); } });
+      });
+      return code;
+    } catch (e) { if (e.type !== 'unavailable-id' || i > 4) throw e; }
+  }
+}
+export async function join(code) {
+  const my = close(); await loadPeer(); net.host = false;
+  const p = await open(undefined);
+  if (my !== gen) { p.destroy(); return; }
+  peer = p;
+  await new Promise((ok, no) => {
+    const t = setTimeout(() => no({ type: 'timeout' }), 15000), c = p.connect(PREFIX + code, { reliable: true, serialization: 'json' });
+    p.on('error', e => { clearTimeout(t); no(e); });
+    c.on('open', () => { clearTimeout(t); if (my === gen) { attach(c, my); net.on({ t: 'peer' }); } ok(); });
+  }).catch(e => { p.destroy(); throw e; });
+}
+export function send(m) { if (net.conn?.open) net.conn.send(m); }
+export function close() { net.conn = null; peer?.destroy(); peer = null; return ++gen; }

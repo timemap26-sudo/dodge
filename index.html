@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>子彈時間｜用身體閃躲</title>
+<meta name="description" content="用 iPad 鏡頭玩的體感閃躲遊戲：躲子彈、弓箭、菜刀、斧頭、砲彈、火箭，可雙人對戰或連線。">
+<meta name="theme-color" content="#020a05">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="子彈時間">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="stage">
+  <video id="cam" playsinline muted autoplay></video>
+  <canvas id="game"></canvas>
+</div>
+<canvas id="rain" aria-hidden="true"></canvas>
+
+<div id="hud" hidden>
+  <div class="p p1"><b>P1</b><div class="hp" id="hp0"></div><div class="score" id="sc0">0</div></div>
+  <div class="mid"><div id="time">0.0</div><div id="lvl">第 1 波</div></div>
+  <div class="p p2"><b>P2</b><div class="hp" id="hp1"></div><div class="score" id="sc1">0</div></div>
+</div>
+<button id="pauseBtn" aria-label="暫停" hidden><i></i><i></i></button>
+<div id="msg" role="status"><div id="msgBig"></div><div id="msgSmall"></div><div id="msgBar"><i></i></div></div>
+
+<main id="menu" class="screen">
+  <header>
+    <h1>子彈時間</h1>
+    <p>站到鏡頭前，用真正的身體閃開它們。</p>
+  </header>
+  <form id="opts" onsubmit="return false">
+    <fieldset><legend>人數</legend><div class="seg" data-key="who">
+      <button type="button" data-v="solo">單人</button><button type="button" data-v="duo">同機雙人</button><button type="button" data-v="net">兩台連線</button></div></fieldset>
+    <fieldset id="ruleRow"><legend>玩法</legend><div class="seg" data-key="rule">
+      <button type="button" data-v="coop">合作躲</button><button type="button" data-v="duel">比賽躲</button><button type="button" data-v="turns">一丟一躲</button><button type="button" data-v="brawl">互丟</button></div></fieldset>
+    <fieldset><legend>難度</legend><div class="seg" data-key="diff">
+      <button type="button" data-v="easy">簡單</button><button type="button" data-v="normal">普通</button><button type="button" data-v="hard">困難</button><button type="button" data-v="hacker">駭客</button></div></fieldset>
+    <fieldset><legend>速度</legend><div class="seg" data-key="speed">
+      <button type="button" data-v="0.65">慢速</button><button type="button" data-v="1">正常</button><button type="button" data-v="1.35">快速</button><button type="button" data-v="1.7">極速</button></div></fieldset>
+    <fieldset><legend>武器</legend><div class="seg multi" data-key="weapons">
+      <button type="button" data-v="bullet">子彈</button><button type="button" data-v="arrow">弓箭</button><button type="button" data-v="knife">菜刀</button><button type="button" data-v="axe">斧頭</button><button type="button" data-v="shell">砲彈</button><button type="button" data-v="rocket">火箭</button></div></fieldset>
+  </form>
+  <p id="hint"></p>
+  <div class="go"><button id="start" class="primary">開始</button><button id="sound" class="ghost"></button></div>
+  <p id="best"></p>
+  <p class="tip">iPad 橫放立好，退後約 2 公尺，讓鏡頭看到膝蓋以上，並清出四周空間。若畫面會自動跟著人移動，請在控制中心關閉「人物置中」。影像只在這台裝置上處理，不會上傳；連線時只傳骨架和分數。</p>
+</main>
+
+<section id="over" class="screen" hidden>
+  <h2 id="ovTitle"></h2>
+  <div id="ovScore"></div>
+  <dl id="ovStats"></dl>
+  <p class="raise" id="raiseText">雙手舉高 2 秒，再玩一次</p>
+  <div class="bar"><i id="raiseBar"></i></div>
+  <div class="go"><button id="again" class="primary">再玩一次</button><button id="toMenu" class="ghost">回選單</button></div>
+</section>
+
+<section id="lobby" class="screen" hidden>
+  <h2>兩台連線</h2>
+  <div id="lobbyPick">
+    <div class="card"><p>一台開房間，把房號告訴對方</p><button id="hostBtn" class="primary">開房間</button></div>
+    <form class="card" id="joinForm"><label for="code">另一台輸入房號</label>
+      <input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off" placeholder="5 位數字"><button class="primary">加入</button></form>
+  </div>
+  <div id="lobbyWait" hidden><div id="roomCode"></div><button id="shareBtn" class="ghost">傳送連結給對方</button></div>
+  <p id="lobbyMsg" role="status"></p>
+  <button id="lobbyBack" class="ghost">回選單</button>
+</section>
+
+<section id="pause" class="screen" hidden>
+  <h2>暫停</h2>
+  <div class="go"><button id="resume" class="primary">繼續</button><button id="quit" class="ghost">回選單</button></div>
+</section>
+
+<section id="err" class="screen" hidden>
+  <h2>無法開始</h2><p id="errText"></p>
+  <div class="go"><button id="errBack" class="primary">回選單</button></div>
+</section>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
