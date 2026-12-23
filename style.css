@@ -19,15 +19,22 @@ h1{margin:0;font-size:clamp(52px,11vmin,112px);line-height:1.05;font-weight:900;
 h1 span:nth-child(1){color:#ffe14a}h1 span:nth-child(2){color:#ff6fb5}h1 span:nth-child(3){color:#2fe6ff}h1 span:nth-child(4){color:#7dff6a}
 h2{margin:0;font-size:clamp(44px,9vmin,92px);font-weight:900;line-height:1.1}
 header p{margin:.6em 0 0;font-size:clamp(17px,2.4vmin,22px)}
-#opts{width:min(680px,100%);display:grid;gap:12px}
-fieldset{border:0;margin:0;padding:0;display:grid;grid-template-columns:64px 1fr;align-items:center;gap:12px}
-legend{float:left;font-size:18px;color:var(--dim);padding:0;text-align:left}
-.seg{display:flex;gap:6px}
-.seg button{flex:1;min-width:0;min-height:54px;padding:0 6px;font-size:19px;white-space:nowrap;background:rgba(33,20,84,.9);border:1px solid var(--line);border-radius:6px;color:var(--dim)}
+#menu{display:block;text-align:center}
+.left,.right{width:100%;max-width:680px;margin:0 auto}
+.left>*+*{margin-top:18px}
+#opts{display:block;width:100%}
+.row{display:block;margin:0 0 16px}
+.lab{display:block;margin:0 0 6px;font-size:17px;line-height:1.3;color:var(--dim);text-align:left}
+.seg{display:block;margin:0 -4px;font-size:0}
+.seg::after{content:"";display:table;clear:both}
+.seg button{-webkit-appearance:none;appearance:none;float:left;width:calc(25% - 8px);height:54px;margin:0 4px;padding:0;font-size:19px;line-height:1;text-align:center;white-space:nowrap;background:rgba(33,20,84,.9);border:1px solid var(--line);border-radius:8px;color:var(--dim)}
+[data-key=who] button,[data-key=weapons] button{width:calc(33.333% - 8px)}
+[data-key=weapons] button:nth-child(n+4){margin-top:8px}
+.no-coop [data-key=rule] button{width:calc(33.333% - 8px)}
 .seg button.on{background:var(--g);border-color:var(--g);color:#1a0f3d;font-weight:700}
 [data-key=who]{--g:#2fe6ff}[data-key=rule]{--g:#ff8fc6}[data-key=diff]{--g:#7dff6a}[data-key=speed]{--g:#ffb03a}
 [data-v=bullet]{--g:#ffe14a}[data-v=arrow]{--g:#2fe6ff}[data-v=knife]{--g:#ff8fc6}[data-v=axe]{--g:#7dff6a}[data-v=shell]{--g:#c79bff}[data-v=rocket]{--g:#ff8a5c}
-#hint{margin:0;min-height:1.5em;font-size:17px;color:var(--ink)}
+#hint{margin:4px 0 0;min-height:1.5em;font-size:17px;color:var(--ink)}
 .go{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
 .primary{min-height:68px;padding:0 64px;font-size:28px;font-weight:800;background:var(--g);color:#1a0f3d;border-radius:6px}
 .primary:active{transform:scale(.97)}
@@ -59,8 +66,6 @@ legend{float:left;font-size:18px;color:var(--dim);padding:0;text-align:left}
 #ovStats{display:flex;gap:36px;margin:0;flex-wrap:wrap;justify-content:center}
 #ovStats dt{color:var(--dim);font-size:17px}#ovStats dd{margin:4px 0 0;font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}
 .raise{margin:0;font-size:clamp(22px,3.6vmin,32px);font-weight:700}
-@media (max-width:480px){fieldset{grid-template-columns:44px 1fr;gap:8px}.seg button{font-size:16px}.primary{padding:0 44px}}
-@media (max-height:700px){.seg button{min-height:46px}.primary,.ghost{min-height:56px}h1{font-size:56px}.tip{font-size:14px}#opts{gap:8px}}
 #lobbyPick{display:flex;gap:20px;flex-wrap:wrap;justify-content:center;align-items:stretch}
 .card{width:min(340px,88vw);display:flex;flex-direction:column;justify-content:space-between;gap:16px;padding:24px;background:rgba(33,20,84,.9);border:1px solid var(--line);border-radius:6px;font-size:19px}
 .card p{margin:0}
@@ -70,3 +75,13 @@ legend{float:left;font-size:18px;color:var(--dim);padding:0;text-align:left}
 #roomCode{font:900 clamp(72px,18vmin,170px)/1 ui-monospace,Menlo,monospace;letter-spacing:.08em;margin-right:-.08em;color:var(--g)}
 #lobbyMsg{margin:0;min-height:1.6em;font-size:20px;max-width:600px}
 #hud.score .hp{display:none}#hud.net .p1 b,#hud.net .p2 b{font-size:20px}
+.right{margin-top:26px}
+@media (max-width:480px){.seg button{font-size:16px}.primary{padding:0 44px}}
+/* iPad 橫放：左邊標題和開始，右邊選項 */
+@media (min-width:900px) and (orientation:landscape){
+ #menu{display:flex;flex-direction:row;align-items:center;justify-content:center;gap:0}
+ .left{width:42%;max-width:480px;margin:auto 0;padding-right:44px}
+ .right{width:54%;max-width:640px;margin:auto 0}
+ h1{font-size:96px}
+}
+@media (min-width:900px) and (max-height:720px){.seg button{height:48px}.row{margin-bottom:11px}.lab{margin-bottom:4px;font-size:16px}h1{font-size:84px}}

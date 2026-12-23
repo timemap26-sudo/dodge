@@ -29,7 +29,7 @@ function renderMenu() {
     const v = opt[seg.dataset.key], on = Array.isArray(v) ? v.includes(b.dataset.v) : String(v) === b.dataset.v;
     b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
   }
-  $('ruleRow').hidden = opt.who === 'solo'; $('ruleRow').querySelector('[data-v=coop]').hidden = opt.who === 'net';
+  $('ruleRow').hidden = opt.who === 'solo'; $('ruleRow').querySelector('[data-v=coop]').hidden = opt.who === 'net'; $('ruleRow').classList.toggle('no-coop', opt.who === 'net');
   $('hint').textContent = { solo: '', coop: '共用血量，一起撐下去。', duel: '60 秒比誰躲得多，被打中扣分。', turns: '揮手就丟，40 秒後換邊，看誰分數高。', brawl: '揮手就丟，邊丟邊躲，60 秒看誰分數高。' }[opt.mode]
     + (opt.mode === 'turns' || opt.mode === 'brawl' ? '空手揮，別拿真的東西。' : DIFFS[opt.diff].hint);
   $('sound').textContent = audio.on ? '音效：開' : '音效：關';
