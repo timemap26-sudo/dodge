@@ -38,7 +38,7 @@
 
 ## 發佈
 
-GitHub Pages 使用 `gh-pages` 分支的根目錄。
+GitHub Pages 使用 `main` 分支的根目錄，推上去就會更新。
 
 ## 開發
 
