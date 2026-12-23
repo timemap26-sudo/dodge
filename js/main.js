@@ -261,16 +261,18 @@ function frame(now) {
   }
 }
 
-// ---------- 選單的數字雨 ----------
+// ---------- 選單背景：英文字落下，每一行直著拼出一個單字 ----------
 const rc = $('rain'), rg = rc.getContext('2d'); let drops = [], rainT = 0;
-function sizeRain() { rc.width = innerWidth; rc.height = innerHeight; drops = Array.from({ length: Math.ceil(innerWidth / 22) }, () => Math.random() * -40); }
+const WORDS = ['DODGE', 'BULLET', 'ARROW', 'KNIFE', 'AXE', 'CANNON', 'ROCKET', 'MATRIX', 'JUMP', 'DUCK', 'THROW', 'SLOW MOTION', 'READY', 'GO', 'PLAYER ONE', 'PLAYER TWO'];
+const RAIN = ['#ffe14a', '#2fe6ff', '#ff6fb5', '#7dff6a', '#c79bff', '#ff8a5c'], word = () => WORDS[Math.random() * WORDS.length | 0] + ' ';
+function sizeRain() { rc.width = innerWidth; rc.height = innerHeight; drops = Array.from({ length: Math.ceil(innerWidth / 28) }, () => ({ y: Math.random() * -40 | 0, w: word() })); }
 function drawRain(now) {
-  if (now - rainT < 60) return; rainT = now;
-  rg.fillStyle = 'rgba(21,11,58,.13)'; rg.fillRect(0, 0, rc.width, rc.height); rg.font = '19px monospace';
-  drops.forEach((y, i) => {
-    rg.fillStyle = ['#ffe14a', '#2fe6ff', '#ff6fb5', '#7dff6a', '#c79bff', '#ff8a5c'][i % 6];
-    rg.fillText(String.fromCharCode(0x30a0 + Math.random() * 90), i * 22, y * 22);
-    drops[i] = y * 22 > rc.height && Math.random() > .96 ? 0 : y + 1;
+  if (now - rainT < 75) return; rainT = now;
+  rg.fillStyle = 'rgba(21,11,58,.09)'; rg.fillRect(0, 0, rc.width, rc.height); rg.font = '700 22px ui-monospace,Menlo,monospace'; rg.textAlign = 'center';
+  drops.forEach((d, i) => {
+    rg.fillStyle = RAIN[i % 6];
+    if (d.y >= 0) rg.fillText(d.w[d.y % d.w.length], i * 28 + 14, d.y * 25 + 22);
+    if (++d.y * 25 > rc.height && Math.random() > .95) { d.y = Math.random() * -12 | 0; d.w = word(); }
   });
 }
 
