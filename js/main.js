@@ -2,6 +2,7 @@ import { audio, unlock, sfx } from './audio.js';
 import { Game, DIFFS, COLORS, TYPES } from './game.js';
 import { net, host, join, send, close as closeNet } from './net.js';
 import * as pose from './pose.js';
+import { voice, toggleMic } from './voice.js';
 
 const $ = id => document.getElementById(id), DEMO = new URLSearchParams(location.search).has('demo');
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('dodge.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('dodge.' + k, JSON.stringify(v)); } catch {} } };
@@ -155,6 +156,13 @@ function tryStart() { // 兩邊都站好才一起倒數
   if (!meReady || !peerReady || state !== 'calib') return;
   meReady = peerReady = false; game.start(play, bodies, { seat: net.host ? 0 : 1, send }); updateHud(true); startCount();
 }
+// ---------- 語音 ----------
+voice.change = () => {
+  const b = $('micBtn'); b.hidden = !voice.ready(); b.classList.toggle('on', voice.on); b.setAttribute('aria-pressed', voice.on);
+  $('micText').textContent = voice.error || (voice.busy ? '開啟中' : voice.on ? '麥克風：開' : '麥克風：關');
+};
+$('micBtn').onclick = () => { unlock(); toggleMic(); };
+
 // ---------- 多台連線：房主收集大家的狀態再轉送 ----------
 const devs = new Map(); // 房主用：裝置編號 → { ready: 這台有幾人站好 }
 const tell = m => net.host ? fromDevice(m, 0) : send(m);
@@ -399,7 +407,7 @@ function drawRain(now) {
   });
 }
 
-if (DEMO) window.__dodge = { game, net, get bodies() { return bodies; }, get state() { return state; } };
+if (DEMO) window.__dodge = { game, net, voice, get bodies() { return bodies; }, get state() { return state; } };
 sizeRain(); renderMenu(); show('menu');
 const room = new URLSearchParams(location.search).get('room');
 if (/^\d{5}$/.test(room || '')) { history.replaceState(null, '', location.pathname); lobby('按「加入」就會連到對方的房間'); $('code').value = room; } requestAnimationFrame(frame);
