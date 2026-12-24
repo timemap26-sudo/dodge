@@ -6,12 +6,13 @@ import * as pose from './pose.js';
 const $ = id => document.getElementById(id), DEMO = new URLSearchParams(location.search).has('demo');
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('dodge.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('dodge.' + k, JSON.stringify(v)); } catch {} } };
 let opt = { who: 'solo', rule: 'coop', mode: 'solo', diff: 'easy', speed: 1, weapons: [...TYPES], ...store.get('opt', {}) };
-const SPEEDS = [.65, 1, 1.35, 1.7], RULES = ['coop', 'duel', 'turns', 'brawl'];
+const SPEEDS = [.65, 1, 1.35, 1.7], RULES = { solo: ['coop', 'duel', 'turns', 'brawl'], duo: ['coop', 'duel', 'turns', 'brawl'], net: ['brawl', 'duel', 'turns'], party: ['coop'], partynet: ['coop'] };
+const MAXP = 6, MAXD = 6; // 一台最多 6 人，一間房最多 6 台
 function clean(o) { // 存檔與連線傳來的設定都先檢查
   const w = TYPES.filter(t => Array.isArray(o.weapons) && o.weapons.includes(t));
-  const r = { who: ['solo', 'duo', 'net'].includes(o.who) ? o.who : 'solo', rule: RULES.includes(o.rule) ? o.rule : 'coop',
+  const who = Object.hasOwn(RULES, o.who) ? o.who : 'solo';
+  const r = { who, rule: RULES[who].includes(o.rule) ? o.rule : RULES[who][0],
     diff: Object.hasOwn(DIFFS, o.diff) ? o.diff : 'easy', speed: SPEEDS.includes(+o.speed) ? +o.speed : 1, weapons: w.length ? w : [...TYPES] };
-  if (r.who === 'net' && r.rule === 'coop') r.rule = 'brawl';
   r.mode = r.who === 'solo' ? 'solo' : r.rule; return r;
 }
 opt = clean(opt); let play = opt; // play = 這一局實際使用的設定（連線時以房主為準）
@@ -19,18 +20,22 @@ audio.on = store.get('sound', true);
 
 const video = $('cam'), game = new Game($('game'));
 let state = 'menu', bodies = [], hold = 0, count = 0, raise = 0, last = performance.now(), run = 0, wake, waiting = false;
-const N = () => play.who === 'duo' ? 2 : 1, NET = () => play.who === 'net';
+const PARTY = () => play.who === 'party' || play.who === 'partynet', PNET = () => play.who === 'partynet';
+const N = () => PARTY() ? MAXP : play.who === 'duo' ? 2 : 1, NET = () => play.who === 'net' || PNET();
 let meReady = false, peerReady = false, sentAt = 0;
 
 // ---------- 選單 ----------
-const bestKey = () => `best.${opt.mode}.${opt.diff}.${opt.speed}.${[...opt.weapons].sort().join('')}`;
+const bestKey = () => `best.${opt.who.startsWith('party') ? opt.who + '-' : ''}${opt.mode}.${opt.diff}.${opt.speed}.${[...opt.weapons].sort().join('')}`;
 function renderMenu() {
   for (const seg of document.querySelectorAll('.seg')) for (const b of seg.children) {
     const v = opt[seg.dataset.key], on = Array.isArray(v) ? v.includes(b.dataset.v) : String(v) === b.dataset.v;
     b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
   }
-  $('ruleRow').hidden = opt.who === 'solo'; $('ruleRow').querySelector('[data-v=coop]').hidden = opt.who === 'net'; $('ruleRow').classList.toggle('no-coop', opt.who === 'net');
+  const party = opt.who.startsWith('party'), rules = RULES[opt.who];
+  $('ruleRow').hidden = rules.length < 2 || opt.who === 'solo'; $('ruleRow').className = 'row n' + rules.length;
+  for (const b of $('ruleRow').querySelectorAll('button')) b.hidden = !rules.includes(b.dataset.v);
   $('hint').textContent = { solo: '', coop: '共用血量，一起撐下去。', duel: '60 秒比誰躲得多，被打中扣分。', turns: '揮手就丟，40 秒後換邊，看誰分數高。', brawl: '揮手就丟，邊丟邊躲，60 秒看誰分數高。' }[opt.mode]
+    + (party ? `全隊一起計分，可以換位子。${opt.who === 'party' ? '一台 2 到 6 人' : '最多 6 台，每台 1 到 6 人'}。` : '')
     + (opt.mode === 'turns' || opt.mode === 'brawl' ? '空手揮，別拿真的東西。' : DIFFS[opt.diff].hint);
   $('sound').textContent = audio.on ? '音效：開' : '音效：關';
   const b = store.get(bestKey(), 0); $('best').textContent = b ? `這組設定的最高分 ${b}` : '';
@@ -72,28 +77,32 @@ async function begin() {
   const id = ++run; show('load'); msg('準備中', '載入動作偵測', 0);
   try {
     if (!DEMO) {
-      const cam = pose.openCamera(video), mod = pose.loadModel();
+      const cam = pose.openCamera(video), mod = PARTY() ? pose.loadMulti() : pose.loadModel();
       const tick = setInterval(() => run === id && state === 'load' && msg('準備中', pose.progress.v < 1 ? '載入動作偵測' : '啟動鏡頭', pose.progress.v), 100);
       try { await Promise.all([cam, mod]); } finally { clearInterval(tick); }
       if (run !== id) return;
-      await pose.setPoses(N());
+      if (!PARTY()) await pose.setPoses(N());
       video.classList.add('on');
     }
     if (run !== id) return;
     calibrate();
   } catch (e) {
     if (run !== id) return;
-    console.error(e); $('errText').textContent = ERR[e.name] || '載入失敗，請檢查網路後再試一次。'; show('err');
+    console.error(e); closeNet(); $('errText').textContent = ERR[e.name] || '載入失敗，請檢查網路後再試一次。'; show('err');
   }
 }
-function calibrate() { bodies = Array.from({ length: N() }, () => new pose.Body()); hold = 0; meReady = false; game.clear(); game.players = null; game.remote = null; show('calib'); }
+function calibrate() {
+  bodies = PARTY() ? [] : Array.from({ length: N() }, () => new pose.Body()); hold = 0; meReady = false;
+  game.clear(); game.players = null; game.remote = null; game.party = null; show('calib');
+  if (PNET() && net.host && !devs.size) alone();
+}
 function toMenu() { run++; closeNet(); meReady = peerReady = false; show('menu'); video.classList.remove('on'); pose.closeCamera(video); game.clear(); game.begin(); renderMenu(); wake?.release?.().catch(() => {}); }
-function pause() { if (['play', 'count', 'calib'].includes(state)) { paused = state; show('pause'); } }
+function pause() { if (['play', 'count', 'calib'].includes(state)) { if (state === 'calib' && PNET() && meReady) { meReady = false; tell({ t: 'ready', n: 0 }); } paused = state; show('pause'); } }
 let paused = 'play';
 function resume() { unlock(); if (NET() && paused !== 'calib') return show(paused); if (paused === 'calib') return calibrate(); startCount(); }
 function startCount() { count = 3; show('count'); sfx.tick(); }
 
-$('start').onclick = () => { unlock(); if (opt.who === 'net') lobby(); else { play = opt; begin(); } }; $('again').onclick = () => { unlock(); calibrate(); };
+$('start').onclick = () => { unlock(); if (opt.who === 'net' || opt.who === 'partynet') lobby(); else { play = opt; begin(); } }; $('again').onclick = () => { unlock(); calibrate(); };
 $('toMenu').onclick = $('quit').onclick = $('errBack').onclick = toMenu;
 $('pauseBtn').onclick = pause; $('resume').onclick = resume;
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); else if (state !== 'menu') { keepAwake(); if (video.srcObject) video.play().catch(() => {}); } });
@@ -102,13 +111,14 @@ addEventListener('resize', () => { game.resize(); sizeRain(); });
 // ---------- 連線 ----------
 const NETERR = { 'peer-unavailable': '找不到這個房號，請確認對方的房間還開著。', timeout: '連不上，兩台用同一個 Wi-Fi 比較容易成功。' };
 let lobbyRun = 0;
-function lobby(text = '') { lobbyRun++; closeNet(); meReady = peerReady = false; $('lobbyPick').hidden = false; $('lobbyWait').hidden = true; $('lobbyMsg').textContent = text; show('lobby'); }
+function lobby(text = '') { lobbyRun++; closeNet(); devs.clear(); play = opt; $('lobbyTitle').textContent = opt.who === 'net' ? '兩台連線' : opt.who === 'partynet' ? '多台連線' : '連線'; $('goBtn').hidden = opt.who !== 'partynet'; meReady = peerReady = false; $('lobbyPick').hidden = false; $('lobbyWait').hidden = true; $('lobbyMsg').textContent = text; show('lobby'); }
 const netFail = (id, e) => { if (id !== lobbyRun || state !== 'lobby') return; console.error(e); lobby(NETERR[e.type] || '連線服務暫時無法使用，請檢查網路後再試。'); };
 $('hostBtn').onclick = async () => {
   unlock(); const id = ++lobbyRun; $('lobbyPick').hidden = true; $('lobbyMsg').textContent = '正在開房間';
   try {
-    const code = await host(); if (!code || id !== lobbyRun) return;
-    $('roomCode').textContent = code; $('lobbyWait').hidden = false; $('lobbyMsg').textContent = '等對方輸入這個房號';
+    const many = opt.who === 'partynet';
+    const code = await host(many ? () => state !== 'lobby' ? '這個房間已經開始了，請等下一次開房間。' : devs.size >= MAXD - 1 ? '這個房間已經滿了。' : '' : undefined); if (!code || id !== lobbyRun) return;
+    $('roomCode').textContent = code; $('lobbyWait').hidden = false; $('lobbyMsg').textContent = '等對方輸入這個房號'; if (many) roomCount();
   } catch (e) { netFail(id, e); }
 };
 $('joinForm').onsubmit = async e => {
@@ -121,12 +131,17 @@ $('shareBtn').onclick = async () => {
   const url = `${location.origin}${location.pathname}?room=${$('roomCode').textContent}`;
   try { if (navigator.share) await navigator.share({ title: '子彈時間', url }); else { await navigator.clipboard.writeText(url); $('lobbyMsg').textContent = '連結已複製，等對方加入'; } } catch {}
 };
+$('goBtn').onclick = () => { if (!devs.size || state !== 'lobby') return; send({ t: 'cfg', opt }); begin(); };
 $('lobbyBack').onclick = () => { lobbyRun++; toMenu(); };
 const num = (v, lo, hi) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0;
-net.on = m => {
+net.on = (m, id = 0) => {
+  if (net.host && opt.who === 'partynet') return fromDevice(m, id);
+  if (m.t === 'no') { lobby(String(m.why).slice(0, 60)); return; }
+  if (PNET() && fromHost(m)) return;
   const R = game.remote;
   if (m.t === 'peer') { if (net.host) { play = opt; send({ t: 'cfg', opt }); begin(); } }
-  else if (m.t === 'cfg' && !net.host && state === 'lobby') { play = clean({ ...m.opt, who: 'net' }); begin(); }
+  else if (m.t === 'cfg' && !net.host && state === 'lobby') { play = clean({ ...m.opt, who: m.opt?.who === 'partynet' ? 'partynet' : 'net' }); begin(); }
+  else if (m.t === 'room' && state === 'lobby') $('lobbyMsg').textContent = `已加入，目前 ${Math.round(num(m.n, 1, MAXD))} 台，等房主按開始`;
   else if (m.t === 'ready') { peerReady = true; tryStart(); }
   else if (m.t === 'throw' && TYPES.includes(m.type) && ['play', 'pause'].includes(state)) game.incoming(m.type);
   else if (m.t === 'hit' && R && game.players) { game.scored(num(m.dmg, 1, 2)); if (state === 'over') results(); }
@@ -134,13 +149,76 @@ net.on = m => {
     R.score = Math.round(num(m.score, 0, 1e6)); R.near = Math.round(num(m.near, 0, 1e5)); R.hits = Math.round(num(m.hits, 0, 1e5)); R.asp = num(m.asp, .3, 4) || 1;
     if (Array.isArray(m.caps)) R.caps = m.caps.slice(0, 20).filter(Array.isArray).map(c => [0, 1, 2, 3, 4].map(i => num(c[i], -2, 5)));
     if (state === 'over') results();
-  } else if (m.t === 'bye' && state !== 'menu') { run++; closeNet(); meReady = peerReady = false; $('errText').textContent = '對手離線了。'; show('err'); }
+  } else if (m.t === 'bye' && state !== 'menu') { run++; closeNet(); meReady = peerReady = false; $('errText').textContent = play.who === 'partynet' ? '房主離線了，房間已關閉。' : '對手離線了。'; show('err'); }
 };
 function tryStart() { // 兩邊都站好才一起倒數
   if (!meReady || !peerReady || state !== 'calib') return;
   meReady = peerReady = false; game.start(play, bodies, { seat: net.host ? 0 : 1, send }); updateHud(true); startCount();
 }
+// ---------- 多台連線：房主收集大家的狀態再轉送 ----------
+const devs = new Map(); // 房主用：裝置編號 → { ready: 這台有幾人站好 }
+const tell = m => net.host ? fromDevice(m, 0) : send(m);
+let hostReady = 0;
+function roomCount() { const n = devs.size + 1; $('goBtn').disabled = n < 2; $('lobbyMsg').textContent = n < 2 ? '等其他人輸入這個房號' : `已加入 ${n} 台，人到齊就按開始`; send({ t: 'room', n }); }
+function alone() { run++; closeNet(); meReady = false; $('errText').textContent = '其他人都離線了。'; show('err'); }
+function fromDevice(m, id) { // 只在房主執行；id 0 是房主自己
+  if (m.t === 'peer') { devs.set(id, { ready: 0 }); roomCount(); }
+  else if (m.t === 'bye') {
+    devs.delete(id); if (state === 'lobby') return roomCount();
+    send({ t: 'left', from: id }); partyLeft(id);
+    if (!devs.size && !game.players) alone(); else tryGo();
+  } else if (m.t === 'ready') {
+    const n = Math.round(num(m.n, 0, MAXP)); if (id) { if (devs.has(id)) devs.get(id).ready = n; } else hostReady = n;
+    tryGo();
+  } else if (m.t === 's') { m = { ...m, from: id }; send(m, { except: id }); if (id) partyState(m); }
+  else if (m.t === 'sit') { send({ t: 'left', from: id }, { except: id }); partyLeft(id); }
+}
+function fromHost(m) { // 只在加入的裝置執行
+  if (m.t === 'go') {
+    const me = Array.isArray(m.roster) && m.roster.find(r => r[0] === m.you);
+    if (state !== 'calib' || !meReady || !me) send({ t: 'sit' }); else partyStart(m.roster, m.you);
+  } else if (m.t === 's') partyState(m);
+  else if (m.t === 'left') partyLeft(m.from);
+  else if (m.t === 'wait') waitText = `${m.ok | 0} / ${m.all | 0} 台準備好了`;
+  else return false;
+  return true;
+}
+let waitText = '';
+function tryGo() { // 每一台都站好才一起倒數
+  const all = [[0, meReady ? hostReady : 0], ...[...devs].map(([id, d]) => [id, d.ready])], ok = all.filter(a => a[1] > 0).length;
+  waitText = `${ok} / ${all.length} 台準備好了`; send({ t: 'wait', ok, all: all.length });
+  if (ok < all.length || all.length < 2 || state !== 'calib') return;
+  const roster = all;
+  for (const d of devs.values()) d.ready = 0; hostReady = 0;
+  for (const id of devs.keys()) send({ t: 'go', you: id, roster }, { to: id });
+  partyStart(roster, 0);
+}
+function partyStart(roster, you) {
+  const remotes = new Map(); let total = 0;
+  for (const [id, n] of roster.slice(0, MAXD)) {
+    total += Math.round(num(n, 1, MAXP));
+    if (id !== you) remotes.set(id, { asp: 1, caps: [], dmg: 0, heal: 0, score: 0, near: 0, dodged: 0, left: false });
+  }
+  meReady = false;
+  game.start(play, bodies, null, { total, remotes, online: NET() }); updateHud(true); startCount();
+}
+function partyState(m) {
+  const R = game.party?.remotes.get(m.from); if (!R) return;
+  R.asp = num(m.asp, .3, 4) || 1; R.dmg = num(m.dmg, 0, 1e6); R.heal = num(m.heal, 0, 1e6);
+  for (const k of ['score', 'near', 'dodged']) R[k] = Math.round(num(m[k], 0, 1e6));
+  if (Array.isArray(m.caps)) R.caps = m.caps.slice(0, MAXP).map(l => Array.isArray(l) ? l.slice(0, 20).filter(Array.isArray).map(c => [0, 1, 2, 3, 4].map(i => num(c[i], -2, 5))) : []);
+  if (m.over) game.end(); else game.sync();
+  if (state === 'over') results();
+}
+function partyLeft(id) { const R = game.party?.remotes.get(id); if (!R) return; R.left = true; game.sync(); if (state === 'over') results(); }
+
 function sendState(now) {
+  if (PNET()) {
+    if (!game.players || now - sentAt < 100) return; sentAt = now;
+    const H = game.H, r = v => Math.round(v / H * 1000) / 1000;
+    return tell({ t: 's', asp: r(game.W), dmg: game.dmg, heal: game.heal, over: game.over, score: game.team.score, near: game.team.near, dodged: game.team.dodged,
+      caps: bodies.map(b => (b.caps || []).map(c => [c.a.x, c.a.y, c.b.x, c.b.y, c.r].map(r))) });
+  }
   if (!NET() || !game.players || now - sentAt < 66) return; sentAt = now;
   const p = game.players[0], r = v => Math.round(v * 1000) / 1000, H = game.H;
   send({ t: 's', score: p.score, near: p.near, hits: p.hits, asp: r(game.W / H), caps: p.b.caps?.map(c => [c.a.x, c.a.y, c.b.x, c.b.y, c.r].map(v => r(v / H))) });
@@ -148,12 +226,13 @@ function sendState(now) {
 
 // ---------- 姿勢 → 玩家 ----------
 function readPose(now) {
-  const raw = DEMO ? pose.demoPoses(window.__demoCount ?? N(), now) : pose.detect(video, now);
+  const raw = DEMO ? pose.demoPoses(window.__demoCount ?? (PARTY() ? 4 : N()), now) : PARTY() ? pose.detectMulti(video) : pose.detect(video, now);
   if (!raw) return null;
   const vw = DEMO ? innerWidth : video.videoWidth, vh = DEMO ? innerHeight : video.videoHeight;
   const list = pose.dedupe(raw.map(l => pose.toScreen(l, vw, vh, game.W, game.H))
     .filter(l => l[11].v > .5 && l[12].v > .5 && pose.torsoLen(l) > game.H * .06));
   const limbs = DIFFS[play.diff].limbs, up = (b, l) => b.update(l, now, limbs);
+  if (PARTY()) { matchParty(list, up, now); return list; }
   if (bodies.length === 1) { if (list[0]) up(bodies[0], list[0]); return list; }
   if (state === 'calib' || !bodies[0].l || !bodies[1].l) { // 左邊是 P1，右邊是 P2
     list.sort((a, b) => pose.center(a).x - pose.center(b).x);
@@ -167,7 +246,34 @@ function readPose(now) {
   return list;
 }
 
+// 多人不分人：骨架只跟著最近的偵測結果走，隨時有人進出、換位子都可以
+function matchParty(list, up, now) {
+  const pairs = [], usedB = new Set(), usedL = new Set();
+  for (const b of bodies) for (const l of list) {
+    const c = pose.center(l), d = Math.hypot(b.c.x - c.x, b.c.y - c.y), gone = (now - b.seen) / 1000;
+    if (d > b.U * (1 + 4 * gone)) continue; // 不會一瞬間跳到遠處的另一個人身上
+    pairs.push([d, b, l]);
+  }
+  for (const [, b, l] of pairs.sort((a, b) => a[0] - b[0])) if (!usedB.has(b) && !usedL.has(l)) { usedB.add(b); usedL.add(l); up(b, l); }
+  const n = bodies.length; bodies = bodies.filter(b => now - b.seen < 500); if (bodies.length < n) hold = 0;
+  for (const l of list) if (!usedL.has(l) && bodies.length < MAXP) { const b = new pose.Body(); up(b, l); bodies.push(b); hold = 0; }
+  if (game.players) game.setBodies(bodies);
+}
+function partyCalib(dt) {
+  if (meReady) return msg('準備好了', `等其他人就定位，${waitText}`);
+  const n = bodies.length, need = PNET() ? 1 : 2, H = game.H;
+  let tip = '';
+  if (n < need) tip = n ? '再一個人站進來就能玩' : '大家一起站到鏡頭前，左右排開';
+  else if (bodies.some(b => b.l[23].v < .5 || b.l[24].v < .5 || b.hp.y > H * .92 || b.U > H * .42)) tip = '太近了，退後一點，讓腰部以下也入鏡';
+  else if (bodies.some(b => b.head.y < b.U * .3)) tip = '有人的頭快出鏡了，退後一點';
+  hold = tip ? Math.max(0, hold - dt * 2) : hold + dt; // 多留點時間讓大家站進來
+  msg(n ? `${n} 個人` : '就定位', tip || '人到齊就別動，左右留一點空間', Math.min(1, hold / 3));
+  if (hold < 3) return;
+  meReady = true;
+  if (PNET()) { waitText = ''; tell({ t: 'ready', n }); } else partyStart([[0, n]], 0);
+}
 function calibStep(dt, now) {
+  if (PARTY()) return partyCalib(dt);
   if (meReady) { msg('準備好了', '等對手就定位'); return tryStart(); }
   const fresh = bodies.map(b => now - b.seen < 350), n = fresh.filter(Boolean).length;
   let tip = '';
@@ -186,6 +292,8 @@ function calibStep(dt, now) {
 let hudKey = '';
 function updateHud(force) {
   const P = game.players, R = game.remote; if (!P) return;
+  if (game.party) return partyHud(force);
+  $('hud').classList.remove('party');
   $('time').textContent = game.timed ? Math.ceil(Math.max(0, game.timed - game.clock)) : game.t.toFixed(1);
   $('lvl').textContent = play.mode === 'turns' ? (game.resting ? '換邊' : game.roleText()) : play.mode === 'brawl' ? '互丟' : `第 ${game.wave} 波`;
   const key = P.map(p => `${p.hp}/${p.max}/${p.score}`).join() + R?.score;
@@ -201,7 +309,22 @@ function updateHud(force) {
   });
   if (R) $('sc1').textContent = R.score;
 }
+function partyHud(force) {
+  $('time').textContent = game.clock.toFixed(1); $('lvl').textContent = `第 ${game.wave} 波`;
+  const T = game.team, score = game.total('score'), key = `${T.hp}/${T.max}/${score}`;
+  if (key === hudKey && !force) return; hudKey = key;
+  $('hud').className = 'party shared'; document.querySelector('.p1').style.color = COLORS[0];
+  document.querySelector('.p1 b').textContent = '隊伍'; $('sc0').textContent = score;
+  $('hp0').innerHTML = `<div class="team"><i style="width:${T.hp / T.max * 100}%"></i></div><span>${T.hp} / ${T.max}</span>`;
+}
+function partyResults() {
+  const total = game.total('score'), old = store.get(bestKey(), 0); if (total > old) store.set(bestKey(), total);
+  $('ovTitle').textContent = total > old && old ? '新紀錄' : '任務結束'; $('ovTitle').style.color = '';
+  $('ovScore').innerHTML = `${total}<small>最高分 ${Math.max(total, old)}</small>`;
+  stats([['撐了', game.clock.toFixed(1) + ' 秒'], ['到達', `第 ${game.wave} 波`], ['全隊閃過', game.total('dodged') + ' 發'], ['極限閃避', game.total('near') + ' 次']]);
+}
 function results() {
+  if (game.party) return partyResults();
   const P = game.players, R = game.remote, versus = !!game.timed, A = P[0], B = R || P[1];
   if (versus) { // 分數高的贏
     const w = A.score === B.score ? -1 : A.score > B.score ? 0 : 1;
@@ -243,8 +366,8 @@ function frame(now) {
     for (const p of game.players) if (p.b.swing && state === 'play') game.throwBy(p, p.b.swing);
     // 有人離開畫面就停住時間，回來再繼續
     // （連線時不停，留在原地的骨架仍會被打中）
-    const lost = game.over || NET() ? -1 : bodies.findIndex(b => now - b.seen > 900);
-    if (lost >= 0) { waiting = true; msg('回到畫面中', bodies.length > 1 ? `找不到 P${lost + 1}` : '找不到你'); }
+    const lost = game.party ? (!game.over && !NET() && !game.alive.length ? 0 : -1) : game.over || NET() ? -1 : bodies.findIndex(b => now - b.seen > 900);
+    if (lost >= 0) { waiting = true; msg('回到畫面中', game.party ? '大家都不在畫面裡' : bodies.length > 1 ? `找不到 P${lost + 1}` : '找不到你'); }
     else {
       if (waiting) { waiting = false; msg(); }
       game.update(dt); updateHud();

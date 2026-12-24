@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>子彈時間｜用身體閃躲</title>
-<meta name="description" content="用 iPad 鏡頭玩的體感閃躲遊戲：躲子彈、弓箭、菜刀、斧頭、砲彈、火箭，可雙人對戰或連線。">
+<meta name="description" content="用 iPad 鏡頭玩的體感閃躲遊戲：躲子彈、弓箭、菜刀、斧頭、砲彈、火箭，可雙人對戰、多人一起躲或連線。">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://timemap26-sudo.github.io/dodge/">
 <meta property="og:title" content="子彈時間｜用你的身體，真的躲！">
@@ -21,7 +21,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <div id="stage">
@@ -51,7 +51,7 @@
   <div class="right">
   <form id="opts" onsubmit="return false">
     <div class="row" role="group" aria-label="人數"><span class="lab">人數</span><div class="seg" data-key="who">
-      <button type="button" data-v="solo">單人</button><button type="button" data-v="duo">一台兩人</button><button type="button" data-v="net">兩台連線</button></div></div>
+      <button type="button" data-v="solo">單人</button><button type="button" data-v="duo">一台兩人</button><button type="button" data-v="net">兩台連線</button><button type="button" data-v="party">一台多人</button><button type="button" data-v="partynet">多台連線</button></div></div>
     <div class="row" id="ruleRow" role="group" aria-label="玩法"><span class="lab">玩法</span><div class="seg" data-key="rule">
       <button type="button" data-v="coop">合作躲</button><button type="button" data-v="duel">比賽躲</button><button type="button" data-v="turns">一丟一躲</button><button type="button" data-v="brawl">互丟</button></div></div>
     <div class="row" role="group" aria-label="難度"><span class="lab">難度</span><div class="seg" data-key="diff">
@@ -75,13 +75,13 @@
 </section>
 
 <section id="lobby" class="screen" hidden>
-  <h2>兩台連線</h2>
+  <h2 id="lobbyTitle">兩台連線</h2>
   <div id="lobbyPick">
-    <div class="card"><p>一台開房間，把房號告訴對方</p><button id="hostBtn" class="primary">開房間</button></div>
-    <form class="card" id="joinForm"><label for="code">另一台輸入房號</label>
+    <div class="card"><p>一台開房間，把房號告訴其他人</p><button id="hostBtn" class="primary">開房間</button></div>
+    <form class="card" id="joinForm"><label for="code">其他台輸入房號</label>
       <input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="off" placeholder="5 位數字"><button class="primary">加入</button></form>
   </div>
-  <div id="lobbyWait" hidden><div id="roomCode"></div><button id="shareBtn" class="ghost">傳送連結給對方</button></div>
+  <div id="lobbyWait" hidden><div id="roomCode"></div><div class="go"><button id="goBtn" class="primary" hidden disabled>開始</button><button id="shareBtn" class="ghost">傳送連結給對方</button></div></div>
   <p id="lobbyMsg" role="status"></p>
   <button id="lobbyBack" class="ghost">回選單</button>
 </section>
@@ -95,6 +95,6 @@
   <h2>無法開始</h2><p id="errText"></p>
   <div class="go"><button id="errBack" class="primary">回選單</button></div>
 </section>
-<script type="module" src="js/main.js?v=3"></script>
+<script type="module" src="js/main.js?v=4"></script>
 </body>
 </html>

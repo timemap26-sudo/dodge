@@ -28,16 +28,19 @@ export class Game {
     this.cv.width = this.W * d; this.cv.height = this.H * d; this.d = d;
   }
   clear() { this.shots = []; this.parts = []; this.texts = []; this.pills = []; this.shake = 0; this.flash = 0; this.slow = 0; this.ts = 1; this.ghosts = []; }
-  start(opt, bodies, net) {
+  // party：多人一起躲，不分人，全隊共用分數和血量。{ total: 開始時的總人數, remotes: Map(裝置 → 那台的狀態), online }
+  start(opt, bodies, net, party) {
     this.clear();
     this.opt = opt; this.D = DIFFS[opt.diff]; this.bodies = bodies;
     this.shared = opt.mode === 'coop';
     this.timed = TOTAL[opt.mode] || 0; this.throwing = opt.mode === 'turns' || opt.mode === 'brawl';
     this.all = TYPES.filter(w => opt.weapons.includes(w));
-    const hp = this.timed ? 1 : this.D.hp + (this.shared ? 2 : 0);
+    this.party = party || null; this.dmg = 0; this.heal = 0;
+    const hp = this.timed ? 1 : this.D.hp + (this.shared ? 2 * ((party?.total ?? 2) - 1) : 0);
     // net 時本機只有一位玩家，seat 0 是房主、1 是加入者
-    this.players = bodies.map((b, i) => { const seat = net ? net.seat : i; return { i, seat, color: COLORS[seat], b, hp, max: hp, inv: 0, score: 0, dodged: 0, near: 0, hits: 0, cd: .5, next: pick(this.all) }; });
-    this.net = net; this.remote = net ? { score: 0, near: 0, hits: 0, caps: null, asp: 1 } : null;
+    this.players = bodies.map((b, i) => { const seat = net ? net.seat : party ? 0 : i; return { i, seat, color: COLORS[seat], b, hp, max: hp, inv: 0, score: 0, dodged: 0, near: 0, hits: 0, cd: .5, next: pick(this.all) }; });
+    this.team = party ? { hp, max: hp, score: 0, near: 0, dodged: 0 } : null;
+    this.net = net || null; this.remote = net ? { score: 0, near: 0, hits: 0, caps: null, asp: 1 } : null;
     this.t = 0; this.wave = 1; this.next = .6; this.slowCd = 2; this.turnOf = 0; this.pillAt = 16;
     this.over = false; this.clock = 0; this.phase = 0; this.resting = false;
   }
@@ -48,8 +51,23 @@ export class Game {
   }
   canThrow(p) { return !this.over && !this.resting && (this.opt.mode === 'brawl' || (this.opt.mode === 'turns' && p.seat === this.phase)); }
   isTarget(p) { return this.opt.mode !== 'turns' || p.seat !== this.phase; }
-  hpOf(p) { return this.shared ? this.players[0] : p; }
+  hpOf(p) { return this.team || (this.shared ? this.players[0] : p); }
   get alive() { return this.players.filter(p => this.hpOf(p).hp > 0 && this.isTarget(p)); }
+  // ---------- 多人 ----------
+  end() { if (this.over) return; this.over = true; this.slow = 0; sfx.over(); }
+  total(k) { let v = this.team[k]; for (const R of this.party.remotes.values()) v += R[k]; return v; }
+  sync() { // 全隊血量 = 上限 - 各台受傷總和 + 各台補血總和
+    if (!this.party || this.over) return;
+    let v = this.team.max - this.dmg + this.heal; for (const R of this.party.remotes.values()) v += R.heal - R.dmg;
+    this.team.hp = clamp(v, 0, this.team.max); if (v <= 0) this.end();
+  }
+  setBodies(bodies) { // 隨時有人進出、換位子都可以，畫面上有誰就算誰
+    this.bodies = bodies;
+    this.players = bodies.map((b, i) => Object.assign(this.players.find(p => p.b === b) || { seat: 0, color: COLORS[0], b, inv: .6, score: 0, dodged: 0, near: 0, hits: 0, cd: 0 }, { i }));
+  }
+  crowded(p, s) { // 這一側前面還有別人擋著
+    return this.players.length > 2 && this.alive.some(q => q !== p && (q.b.c.x - p.b.c.x) * s > 0);
+  }
   get speed() { return this.opt.speed * (1 + .035 * Math.min(this.wave - 1, 12)); }
 
   // ---------- 出招 ----------
@@ -94,21 +112,23 @@ export class Game {
     s.vx = s.vx0 = (s.tx - s.x) / F; s.vy = s.vy0 = (s.ty - s.y) / F - s.g * F / 2;
     s.floor = Math.min(this.H * .97, s.p.b.hp.y + s.U * 1.9);
   }
-  side(p) { // 雙人時從自己那側來，不會先穿過隊友
+  side(p) {
+    if (this.players.length > 2) return p.b.c.x < this.W / 2 ? -1 : 1;
+    // 雙人時從自己那側來，不會先穿過隊友
     return this.players.length === 2 ? (p.b.c.x < this.players[1 - p.i].b.c.x ? -1 : 1) : pick([-1, 1]);
   }
   bullet(p, delay) {
     const b = p.b, U = b.U, S = this.speed, warn = this.D.warn / Math.sqrt(S) + delay;
     const base = { type: 'bullet', p, r: U * .085, U, wait: warn, warn, min: 1e9 };
-    if (Math.random() < .4) { // 正面狙擊：從鏡頭這一側飛向身體
+    if (Math.random() < (this.players.length > 2 ? .55 : .4)) { // 正面狙擊：從鏡頭這一側飛向身體
       const a = pick([b.head, b.sh, b.c, b.hp]);
       const x = a.x + rnd(-.12, .12) * U, y = a.y + rnd(-.1, .1) * U;
       this.shots.push({ ...base, front: true, x, y, tx: x, ty: y, sx: x + rnd(-.5, .5) * this.W, sy: this.H * 1.25, T: .55 / S, k: 0 });
     } else {
       const s = this.side(p), a = Math.random();
       // 水平彈只瞄頭（可以蹲下），斜的瞄身體（可以側身）
-      const flat = a < .45, t = flat ? b.head : pick([b.sh, b.c]);
-      const ang = flat ? rnd(-.05, .12) : rnd(.5, 1.15);
+      const mid = this.crowded(p, s), flat = !mid && a < .45, t = flat ? b.head : pick([b.sh, b.c]);
+      const ang = flat ? rnd(-.05, .12) : mid ? rnd(1, 1.4) : rnd(.5, 1.15); // 站中間的人從上方來，不會先穿過旁邊的人
       const dx = -s * Math.cos(ang), dy = Math.sin(ang);
       const back = Math.min((s < 0 ? t.x : this.W - t.x) / Math.abs(dx) + 40, dy > .05 ? t.y / dy + 40 : 1e9);
       const v = Math.max(back, this.W * .3) / (.62 / S);
@@ -118,7 +138,7 @@ export class Game {
   }
   blade(p, type) { // 弓箭、菜刀：從側面飛來
     const b = p.b, U = b.U, S = this.speed, s = this.side(p), warn = this.D.warn / Math.sqrt(S), n = type === 'arrow' && Math.random() < this.D.burst ? 3 : 1;
-    const t = Math.random() < .5 ? b.head : pick([b.sh, b.c]), ang = t === b.head ? rnd(0, .3) : rnd(.45, 1);
+    const t = Math.random() < .5 ? b.head : pick([b.sh, b.c]), ang = this.crowded(p, s) ? rnd(1, 1.35) : t === b.head ? rnd(0, .3) : rnd(.45, 1);
     for (let i = 0; i < n; i++) { // 困難以上會有三連箭
       const dx = -s * Math.cos(ang), dy = Math.sin(ang);
       const back = Math.min((s < 0 ? t.x : this.W - t.x) / Math.abs(dx) + 60, dy > .05 ? t.y / dy + 60 : 1e9), v = Math.max(back, this.W * .3) / ((type === 'arrow' ? .8 : 1.05) / S);
@@ -135,7 +155,7 @@ export class Game {
   axe(p) { this.lob(p, 'axe', 1.3, 1.1); }
   rocket(p) {
     const b = p.b, U = b.U, S = this.speed, s = this.side(p), warn = this.D.warn / Math.sqrt(S);
-    const top = Math.random() < .35;
+    const top = this.crowded(p, s) || Math.random() < .35;
     const x = top ? clamp(b.c.x + s * this.W * .25, 0, this.W) : s < 0 ? -U * .5 : this.W + U * .5, y = top ? -U * .5 : this.H * rnd(.12, .4);
     const a = Math.atan2(b.c.y - y, b.c.x - x), v = Math.max(this.W * .3, Math.hypot(b.c.x - x, b.c.y - y)) / (1.55 / S);
     this.shots.push({ type: 'rocket', p, r: U * .15, U, wait: warn, warn, min: 1e9, x, y, a, v, homing: true, smoke: 0 });
@@ -152,6 +172,9 @@ export class Game {
     for (const p of this.players) { p.inv -= rdt; p.cd -= rdt; }
     for (const q of this.ghosts) q.t += rdt;
     this.ghosts = this.ghosts.filter(q => q.t < .7);
+    if (this.party) {
+      this.clock = this.party.online ? (performance.now() - this.t0) / 1000 : this.clock + rdt;
+    }
     if (this.timed) { // 計時賽用真實時間，慢動作不會拉長比賽；連線時兩邊各自對錶
       this.clock = this.net ? (performance.now() - this.t0) / 1000 : this.clock + rdt;
       if (this.opt.mode === 'turns') {
@@ -161,15 +184,15 @@ export class Game {
       }
       if (this.clock >= this.timed) { this.over = true; this.shots = []; this.slow = 0; sfx.go(); this.text(this.W / 2, this.H * .3, '時間到', '#fff', 1.7); return; }
     }
-    const w = 1 + Math.floor(this.t / WAVE);
+    const w = 1 + Math.floor((this.party ? this.clock : this.t) / WAVE);
     if (w > this.wave && !this.throwing) {
       this.wave = w; sfx.level();
       this.newWeapon = w + 1 <= this.all.length;
       this.text(this.W / 2, this.H * .3, this.newWeapon ? `${NAMES[this.all[w]]}來了` : `第 ${w} 波`, '#fff', 1.7);
     }
     if (this.next <= 0 && !this.throwing) {
-      if (this.shots.length < this.D.max * (this.players.length === 2 ? 1.5 : 1)) this.spawn();
-      this.next = this.D.gap * Math.max(.45, .95 ** (this.wave - 1)) * (this.alive.length === 2 ? .65 : 1) / Math.sqrt(this.opt.speed) * rnd(.8, 1.2);
+      if (this.shots.length < this.D.max * (this.players.length === 2 ? 1.5 : 1 + .35 * (this.alive.length - 1))) this.spawn();
+      this.next = this.D.gap * Math.max(.45, .95 ** (this.wave - 1)) * Math.max(1, this.alive.length) ** -.62 / Math.sqrt(this.opt.speed) * rnd(.8, 1.2);
     }
     const n = Math.max(1, Math.ceil(dt / (1 / 120)));
     for (let i = 0; i < n && !this.over; i++) this.step(dt / n);
@@ -228,19 +251,21 @@ export class Game {
     this.slow = .75; this.slowCd = this.D.slowCd; sfx.slow();
   }
   hit(p, s) {
+    if (this.over) return false;
     if (p.inv > 0) { s.touched = true; return false; }
     const h = this.hpOf(p), dmg = DMG[s.type], x = s.front ? s.tx : s.x, y = s.front ? s.ty : s.y, blast = s.type === 'shell' || s.type === 'rocket';
     p.inv = 1.3; s.dead = true; let label = `-${dmg}`;
-    if (!this.timed) h.hp = Math.max(0, h.hp - dmg);
+    if (this.party) { this.dmg += dmg; this.sync(); }
+    else if (!this.timed) h.hp = Math.max(0, h.hp - dmg);
     else if (s.thrown) { // 丟中加分
       label = '中';
       if (s.owner) { s.owner.hits++; s.owner.score += 50 * dmg; this.text(s.owner.b.head.x, s.owner.b.head.y - s.U * .6, `命中 +${50 * dmg}`, s.owner.color, 1.1); }
       else this.net?.send({ t: 'hit', dmg });
     } else { p.score = Math.max(0, p.score - 30 * dmg); label = `-${30 * dmg}`; }
-    this.flash = 1; this.slow = 0; this.shake = blast ? 28 : 14;
+    this.flash = this.players.length > 2 ? .5 : 1; this.slow = 0; this.shake = blast ? 28 : 14;
     if (blast) { sfx.boom(); this.boom(x, y, s.U * 1.3); } else { sfx.hit(); this.sparks(x, y, 22); }
     this.text(x, y - s.U * .4, label, '#ff4338', 1);
-    if (h.hp <= 0) { this.over = true; sfx.over(); }
+    if (!this.party && h.hp <= 0) this.end();
     return true;
   }
   scored(dmg) { // 連線：對手回報被我丟中
@@ -248,7 +273,8 @@ export class Game {
     this.text(p.b.head.x, p.b.head.y - p.b.U * .6, `命中 +${50 * dmg}`, p.color, 1.1);
   }
   dodged(s) {
-    const p = s.p; if (s.touched || this.hpOf(p).hp <= 0) return;
+    let p = s.p; if (s.touched || this.over || !this.players.includes(p) || this.hpOf(p).hp <= 0) return;
+    if (this.team) p = Object.assign(this.team, { b: p.b, color: p.color });
     p.dodged++;
     const base = PTS[s.type];
     if (s.min < s.U * .3) {
@@ -271,7 +297,7 @@ export class Game {
         q.dead = true; sfx.pill(); this.ring(q.x, q.y, q.r * 4, q.red ? '#ff4338' : '#4aa8ff');
         const h = this.hpOf(p);
         if (q.red && this.timed) { p.score += 50; this.text(q.x, q.y, '+50', '#ff7a70', 1.2); }
-        else if (q.red) { h.hp = Math.min(h.max, h.hp + 1); this.text(q.x, q.y, '+1 血', '#ff7a70', 1.2); }
+        else if (q.red) { if (this.party) { if (h.hp < h.max) this.heal++; this.sync(); } else h.hp = Math.min(h.max, h.hp + 1); this.text(q.x, q.y, '+1 血', '#ff7a70', 1.2); }
         else { this.slow = 4; this.slowCd = this.D.slowCd + 4; sfx.slow(); this.text(q.x, q.y, '子彈時間', '#7cc4ff', 1.4); }
       }
     }
@@ -315,7 +341,10 @@ export class Game {
     if (this.shake > .5) g.translate(rnd(-1, 1) * this.shake, rnd(-1, 1) * this.shake);
     const sl = clamp((1 - this.ts) / .72, 0, 1);
     if (sl > .02) { g.fillStyle = `rgba(52,16,120,${sl * .5})`; g.fillRect(-40, -40, W + 80, H + 80); }
-    if (showBodies) bodies.forEach((b, i) => this.drawBody(b, this.players?.[i]?.color || COLORS[i], .5 + sl * .4, this.players?.[i]?.inv > 0));
+    if (showBodies) bodies.forEach((b, i) => {
+      const p = this.players?.find(p => p.b === b);
+      this.drawBody(b, p?.color || COLORS[i] || COLORS[0], .5 + sl * .4, p?.inv > 0);
+    });
     for (const s of this.shots) if (s.wait > 0) this.drawWarn(s);
     for (const p of this.parts) {
       const k = 1 - p.t / p.T;
@@ -328,6 +357,7 @@ export class Game {
       const h = p.b.hands.reduce((a, b) => b.y < a.y ? b : a); g.save(); g.translate(h.x, h.y - p.b.U * .12); g.rotate(-.7); this.item(p.next, p.b.U * SIZE[p.next]); g.restore();
     }
     if (this.remote) this.drawRemote();
+    if (this.party?.online && this.players) this.drawOthers();
     g.textAlign = 'center'; g.lineJoin = 'round';
     for (const t of this.texts) {
       g.globalAlpha = Math.min(1, (1 - t.t / t.T) * 2.5);
@@ -426,6 +456,17 @@ export class Game {
       g.fillStyle = gr; g.fillRect(-r * 3, -r, r * 3.6, r * 2);
       g.fillStyle = '#e8372b'; g.beginPath(); g.moveTo(r * .6, -r); g.quadraticCurveTo(r * 2, -r * .7, r * 2.5, 0); g.quadraticCurveTo(r * 2, r * .7, r * .6, r); g.fill();
       if (s?.homing) { g.fillStyle = Math.sin(performance.now() / 40) > 0 ? '#ff4338' : '#fff'; g.beginPath(); g.arc(-r, 0, r * .4, 0, TAU); g.fill(); }
+    }
+  }
+  drawOthers() { // 下方：其他台 iPad 的骨架
+    const g = this.g, h = this.H * .16, w = h * 1.25, y = this.H - h - 20; let x = 20;
+    for (const R of this.party.remotes.values()) {
+      if (R.left) continue;
+      g.save(); g.fillStyle = 'rgba(21,11,58,.6)'; g.strokeStyle = '#4b3a94'; g.lineWidth = 2; g.beginPath(); g.rect(x, y, w, h); g.fill(); g.stroke(); g.clip(); g.lineCap = 'round';
+      const k = Math.min(h, w / R.asp), ox = x + (w - k * R.asp) / 2, oy = y + (h - k) / 2;
+      g.strokeStyle = COLORS[0]; g.globalAlpha = .9;
+      for (const l of R.caps) for (const [a, b, d, e, r] of l) { g.lineWidth = r * 2 * k; g.beginPath(); g.moveTo(ox + a * k, oy + b * k); g.lineTo(ox + d * k + .01, oy + e * k); g.stroke(); }
+      g.restore(); x += w + 10;
     }
   }
   drawRemote() { // 右上角：對手的骨架
