@@ -1,6 +1,6 @@
 # 子彈時間
 
-用 iPad 前鏡頭玩的體感閃躲遊戲。站到鏡頭前，用身體躲開子彈、弓箭、菜刀、斧頭、砲彈和火箭，也可以兩個人互丟。
+用 iPad 前鏡頭玩的體感閃躲遊戲。站到鏡頭前，用身體躲開子彈、弓箭、菜刀、斧頭、砲彈和火箭，也可以兩個人互丟，或一群人一起躲。
 
 **遊玩網址：** https://timemap26-sudo.github.io/dodge/
 
@@ -20,14 +20,15 @@
 | 砲彈 | 虛線拋物線 | 2 | 往旁邊跨一步 |
 | 火箭 | 鎖定框，會追蹤 | 2 | 等它靠近再閃 |
 
-- **人數**：單人、一台兩人（站在同一台 iPad 前）、兩台連線
+- **人數**：單人、一台兩人（站在同一台 iPad 前）、兩台連線、一台多人（2 到 6 人）、多台連線（最多 6 台，每台 1 到 6 人）
 - **玩法**：
-  - 合作躲（限一台兩人）：共用血量，一起撐下去
-  - 比賽躲：60 秒，被打中扣分，分數高的贏
-  - 一丟一躲：每人丟 40 秒後換邊，分數高的贏
-  - 互丟：60 秒，邊丟邊躲，分數高的贏
+  - 合作躲（一台兩人、一台多人、多台連線）：共用血量，一起撐下去
+  - 比賽躲（兩人）：60 秒，被打中扣分，分數高的贏
+  - 一丟一躲（兩人）：每人丟 40 秒後換邊，分數高的贏
+  - 互丟（兩人）：60 秒，邊丟邊躲，分數高的贏
 - **怎麼丟**：空手往外快速一揮。手舉高丟頭，放低丟身體（連線時由系統決定落點）。請勿真的丟東西，兩人保持一個手臂以上的距離。
-- **連線**：一台按「開房間」，另一台輸入 5 位數房號。同一個 Wi-Fi 最穩。
+- **連線**：一台按「開房間」，另一台輸入 5 位數房號。同一個 Wi-Fi 最穩。多台連線時，人到齊後由房主按「開始」。
+- **多人**：不分人，全隊一起計分、共用血量。站好後會自動數人數，中途換位子或進出畫面都可以。人越多要退得越遠，彼此別重疊。
 - **難度**：簡單、普通、困難、駭客
 - **速度**：慢速、正常、快速、極速
 - 每 14 秒一波，越來越快；武器可以自由勾選。
@@ -45,4 +46,4 @@ GitHub Pages 使用 `main` 分支的根目錄，推上去就會更新。
 純靜態網頁，不需建置：`python3 -m http.server` 後開 `http://localhost:8000`。
 網址加 `?demo` 可不用鏡頭測試（滑鼠控制 P1）。
 
-姿勢偵測使用 [MediaPipe](https://github.com/google-ai-edge/mediapipe)（Apache 2.0，見 `vendor/mediapipe/LICENSE`），連線使用 [PeerJS](https://github.com/peers/peerjs)（MIT）。
+姿勢偵測使用 [MediaPipe](https://github.com/google-ai-edge/mediapipe)（Apache 2.0，見 `vendor/mediapipe/LICENSE`），多人時改用 [MoveNet MultiPose](https://www.tensorflow.org/hub/tutorials/movenet) 和 [TensorFlow.js](https://github.com/tensorflow/tfjs)（Apache 2.0，見 `vendor/movenet/LICENSE`），連線使用 [PeerJS](https://github.com/peers/peerjs)（MIT）。

@@ -47,6 +47,42 @@ export function detect(video, now) {
   return landmarker.detectForVideo(video, now).landmarks;
 }
 
+// ---- 多人：MediaPipe 會把站得近的人濾掉，改用專門抓多人的 MoveNet MultiPose（最多 6 人）----
+const MN = new URL('../vendor/movenet/', import.meta.url).href, SIDE = 256;
+const COCO = [0, 2, 5, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]; // 換成 MediaPipe 的關鍵點編號
+let tf, multi, loadingMulti, busy = false, ready = null, lastMulti = -1; const mc = document.createElement('canvas');
+export function loadMulti() {
+  return loadingMulti ||= (async () => {
+    progress.v = 0; tf = await import(MN + 'tf.mjs');
+    if (!await tf.setBackend('webgl')) throw new Error('webgl');
+    await tf.ready();
+    multi = await tf.loadGraphModel(MN + 'movenet-multipose.json', { onProgress: v => { progress.v = v; } });
+  })().catch(e => { loadingMulti = null; progress.v = 0; throw e; });
+}
+// 非同步讀回結果，不卡住畫面；還沒有新結果時回傳 null
+export function detectMulti(video) {
+  if (!multi) return null;
+  if (!busy && video.readyState >= 2 && video.currentTime !== lastMulti) {
+    busy = true; lastMulti = video.currentTime;
+    const vw = video.videoWidth, vh = video.videoHeight, s = SIDE / Math.max(vw, vh), kx = SIDE / (vw * s), ky = SIDE / (vh * s); // 模型固定吃 256×256，等比例縮放後其餘補黑
+    mc.width = mc.height = SIDE; // 順便清空
+    mc.getContext('2d', { willReadFrequently: true }).drawImage(video, 0, 0, vw * s, vh * s);
+    let out;
+    try { out = tf.tidy(() => multi.execute(tf.expandDims(tf.cast(tf.browser.fromPixels(mc), 'int32')))); } catch (e) { busy = false; throw e; }
+    out.data().then(d => {
+      const people = [];
+      for (let i = 0; i < 6; i++) {
+        const o = i * 56; if (d[o + 55] < .2) continue;
+        const l = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0 }));
+        COCO.forEach((k, j) => { l[k] = { x: d[o + j * 3 + 1] * kx, y: d[o + j * 3] * ky, visibility: Math.min(1, d[o + j * 3 + 2] * 2) }; });
+        people.push(l);
+      }
+      ready = people;
+    }).catch(console.error).finally(() => { out.dispose(); busy = false; });
+  }
+  const r = ready; ready = null; return r;
+}
+
 // ---- 關鍵點 → 螢幕座標（鏡像、cover 裁切）----
 export function toScreen(lms, vw, vh, W, H) {
   const s = Math.max(W / vw, H / vh), ox = (vw * s - W) / 2, oy = (vh * s - H) / 2;
@@ -128,7 +164,7 @@ addEventListener('pointermove', e => { mouse.x = e.clientX / innerWidth; mouse.y
 export function demoPoses(n, now) {
   const asp = innerWidth / innerHeight, out = [];
   for (let i = 0; i < n; i++) {
-    const cx = i ? .72 + .07 * Math.sin(now / 900) : n === 2 ? .15 + mouse.x * .3 : .15 + mouse.x * .7;
+    const cx = n > 2 ? (i + .5) / n + (i ? .02 * Math.sin(now / 900 + i) : (mouse.x - .5) * .15) : i ? .72 + .07 * Math.sin(now / 900) : n === 2 ? .15 + mouse.x * .3 : .15 + mouse.x * .7;
     const duck = i ? .04 + .04 * Math.sin(now / 700) : Math.max(0, Math.min(.3, (mouse.y - .4) * .7));
     const lean = i ? .05 * Math.sin(now / 600) : 0, w = .075;
     const P = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 1 }));
